@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<title>API Inspector ++</title>
+<link rel="stylesheet" href="style.css">
+<header><b><i>⌁</i> API Inspector <em>++</em></b><span id="state"></span><button id="record">Arrêter</button><button id="clear">Effacer</button></header>
+<div id="notice" role="status" hidden></div>
+<main>
+ <aside>
+  <nav><input type="search" placeholder="Filtrer par URL, méthode, statut…" aria-label="Filtrer" id="search"><button id="errors" aria-pressed="false">Erreurs</button></nav>
+  <section><strong id="count"></strong><button id="compare">Comparer</button></section>
+  <div id="list"></div>
+ </aside>
+ <article id="detail"></article>
+</main>
+<script src="logic.js"></script>
+<script src="app.js"></script>
+</html>
