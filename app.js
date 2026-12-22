@@ -1,81 +1,31 @@
 const $ = id => document.getElementById(id)
-const target = {tabId:Number(new URLSearchParams(location.search).get('tab'))}
-const api = chrome.debugger
-const command = (name,args={}) => api.sendCommand(target,'Network.'+name,args)
-let rows=[], selected=[], comparing=false, active=false, mode='Réponse', timer
+let rows=[], selected=[], comparing=false, mode='Réponse'
 function notice(msg) {
   $('notice').hidden=!msg
   $('notice').textContent=msg
 }
 function setRecordingStatus(on) {
-  active=on
+  $('state').classList.toggle('live',on)
   $('state').textContent=on?'● En direct':'○ Arrêté'
   $('record').textContent=on?'Arrêter':'Démarrer'
 }
-async function toggle() {
-  $('record').disabled=true
-  notice('')
-  try {
-    if(active) {
-      await api.detach(target)
-      stop()
-    } else {
-      await api.attach(target,'1.3')
-      try { await command('enable',{maxPostDataSize:1048576}) }
-      catch(e) { await api.detach(target); throw e }
-      setRecordingStatus(true)
-    }
-  } catch(e) {setRecordingStatus(false); notice('Capture impossible. Vérifie que la page est ouverte et ferme DevTools. '+e.message)}
-  finally { $('record').disabled=false }
+
+let port
+async function init(){
+  const [tab]=await chrome.tabs.query({active:true,currentWindow:true})
+  port=chrome.runtime.connect({name:String(tab.id)})
+  port.onMessage.addListener(data=>{
+    rows=data.rows
+    selected=selected.map(x=>rows.find(y=>y.key===x.key)).filter(Boolean)
+    if(!selected.length&&!comparing&&rows.length) selected=[rows[0]]
+    setRecordingStatus(data.active)
+    $('record').disabled=data.busy
+    if(data.error) notice(data.error)
+    render()
+  })
+  port.onDisconnect.addListener(()=>notice('Connexion perdue. Rouvre le popup.'))
+  $('record').onclick=()=>{notice('');port.postMessage('toggle')}
 }
-function stop(){
-  setRecordingStatus(false)
-  for(const r of rows) if(!r.done) {r.done=true;r.error='Capture interrompue'}
-  render()
-}
-api.onDetach.addListener(source=>{if(source.tabId===target.tabId) stop()})
-window.addEventListener('pagehide',()=>{if(active) api.detach(target).catch(()=>{})})
-$('record').onclick=toggle
-api.onEvent.addListener(async (source,event,p)=>{
-  if(source.tabId!==target.tabId || !event.startsWith('Network.')) return
-  const {requestId:id,timestamp:t}=p
-  if(event==='Network.requestWillBeSent'){
-    if(!['XHR','Fetch'].includes(p.type)) return
-    const q=p.request
-    const prev=rows.find(r=>r.id===id&&!r.done)
-    if(prev) {prev.done=true;prev.status=p.redirectResponse?.status;prev.ms=Math.round((t-prev.start)*1000);prev.body='Redirection'}
-    const r={id,start:t,url:q.url,method:q.method,headers:q.headers,payload:q.postData}
-    rows.unshift(r)
-    if(rows.length>150) rows.pop()
-    selected=selected.filter(x=>rows.includes(x))
-    if(!selected.length&&!comparing) selected=[r]
-    schedule()
-    if(q.hasPostData && q.postData==null) {
-      try {r.payload=(await command('getRequestPostData',{requestId:id})).postData}
-      catch {r.missing=true}
-      schedule()
-    }
-    return
-  }
-  if(!['Network.responseReceived','Network.loadingFinished','Network.loadingFailed'].includes(event)) return
-  const r=rows.find(x=>x.id===id&&!x.done)
-  if(!r) return
-  if(p.response){
-    r.status=p.response.status
-    r.responseHeaders=p.response.headers
-    if(p.response.requestHeaders) r.headers=p.response.requestHeaders
-  }else{
-    r.ms=Math.round((t-r.start)*1000)
-    r.done=true
-    if(p.errorText) r.error=p.errorText
-    else try {
-      const result=await command('getResponseBody',{requestId:id})
-      r.body=result.base64Encoded?'Contenu encodé en base64 : '+result.body:result.body
-    } catch {r.body='Corps de réponse indisponible'}
-  }
-  schedule()
-})
-function schedule(){timer??=setTimeout(()=>{timer=null;render()},100)}
 function add(parent,tag,value,cls=''){
   const el=document.createElement(tag)
   el.textContent=value
@@ -126,7 +76,7 @@ function render(){
     }
   }else if(!r){
     add(detail,'h2','Inspecter les appels API')
-    add(detail,'p','Interagis avec la page ou recharge-la pour capturer les appels XHR et Fetch. Les 150 derniers restent en mémoire jusqu’à la fermeture de cette fenêtre.')
+    add(detail,'p','Interagis avec la page ou recharge-la pour capturer les appels XHR et Fetch. Les 150 derniers restent en mémoire pendant la session. La capture continue quand tu fermes ce popup.')
   }else{
     const top=add(detail,'section','')
     add(top,'b',r.method+'   '+(r.status||r.error||'…')+'   ·   '+duration(r),failed(r)?'bad':'ok')
@@ -151,7 +101,7 @@ function render(){
 }
 $('search').oninput=render
 $('errors').onclick=()=>{$('errors').ariaPressed=String($('errors').ariaPressed!=='true');render()}
-$('clear').onclick=()=>{rows=[];selected=[];notice('');render()}
+$('clear').onclick=()=>{selected=[];notice('');port.postMessage('clear')}
 $('compare').onclick=()=>{comparing=!comparing;selected=selected.slice(0,1);render()}
 render()
-toggle()
+init()

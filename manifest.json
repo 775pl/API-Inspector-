@@ -1,9 +1,17 @@
 {
   "manifest_version": 3,
   "name": "API Inspector ++",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Inspectez et comparez les appels Fetch et XHR de l’onglet actif.",
-  "permissions": ["debugger"],
-  "action": {"default_title": "Inspecter les appels API"},
-  "background": {"service_worker": "worker.js"}
+  "permissions": [
+    "debugger"
+  ],
+  "action": {
+    "default_title": "Inspecter les appels API",
+    "default_popup": "index.html"
+  },
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "minimum_chrome_version": "118"
 }
